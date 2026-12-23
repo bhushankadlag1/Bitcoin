@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bitcoin ticker tape</title>
+<style>
+body{margin:0;background:#0d1218;color:#e8eef3;font:18px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.tape{overflow:hidden;white-space:nowrap;background:#18222c;padding:14px 0;border-block:1px solid #2c3a47}
+.run{display:inline-flex;animation:move 25s linear infinite}
+.run:active{animation-play-state:paused}
+.run span{padding:0 18px}
+@keyframes move{to{transform:translateX(-50%)}}
+ul{list-style:none;margin:0;padding:0 16px}
+li{display:flex;justify-content:space-between;gap:10px;padding:14px 0;border-bottom:1px solid #2c3a47}
+.up{color:#4fc98b}.down{color:#ff7b70}
+p{padding:0 16px;color:#9aabba;font-size:14px}
+main{text-align:center;padding:40px 16px}
+#price{font-size:clamp(36px,12vw,60px);font-weight:700}
+i{font-style:normal}
+</style>
+</head>
+<body>
+<div class="tape"><div class="run" id="run"></div></div>
+<main><div id="price">—</div><div id="inr"></div><div id="chg"></div></main>
+<p id="status">Connecting…</p>
+<script>
+// Live trades: Binance BTC/USDT stream. Rupee rate: CoinGecko, once a minute.
+const $=id=>document.getElementById(id);
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+let tick=null,rate=0,at=0,ws;
+async function loadRate(){
+  try{const r=await fetch("https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=inr");
+    rate=(await r.json()).tether.inr||rate}catch(e){}
+}
+function connect(){
+  ws=new WebSocket("wss://stream.binance.com:9443/ws/btcusdt@ticker");
+  ws.onmessage=e=>{const d=JSON.parse(e.data);tick={p:+d.c,ch:+d.P};at=Date.now()};
+  ws.onclose=()=>setTimeout(connect,3000);
+}
+let tapeText="";
+function draw(){
+  const live=tick&&Date.now()-at<5000;
+  $("status").textContent=!tick?"Connecting…":live?"● LIVE. Binance BTC/USDT, updated every second. Change is over 24 hours. Rupee value is converted, so an Indian exchange may show a different price."
+    :"NOT LIVE. Last update "+new Date(at).toLocaleTimeString("en-IN")+". Reconnecting…";
+  $("status").className=tick&&!live?"down":"";
+  if(!tick)return;
+  const usd="$"+tick.p.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+  const rs=rate?"≈ ₹"+Math.round(tick.p*rate).toLocaleString("en-IN"):"₹ —";
+  const change=(tick.ch>=0?"▲ ":"▼ ")+Math.abs(tick.ch).toFixed(2)+"%",cls=tick.ch>=0?"up":"down";
+  $("price").textContent=usd;$("inr").textContent=rs;$("chg").textContent=change;$("chg").className=cls;
+  // update the text in place so the scrolling does not restart
+  if(!$("run").children.length)for(let i=0;i<6;i++){const s=el("span","");s.append(el("i",""),el("b",""));$("run").append(s)}
+  for(const s of $("run").children){s.firstChild.textContent="BTC "+usd+" ";s.lastChild.textContent=change;s.lastChild.className=cls}
+}
+loadRate();setInterval(loadRate,60000);
+connect();setInterval(draw,1000);
+</script>
+</body>
+</html>
